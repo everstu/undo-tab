@@ -151,6 +151,8 @@ test('迁移后旧 key 不存在且 schema 已为 2 时快速返回', async () =
   chrome.storage.local.data.settings = {
     schemaVersion: 2,
     popupWidth: 440,
+    restoreShortcut: 'Alt+Shift+Z',
+    debugEnabled: false,
     normal: { maxRecords: 500, historyMaxRecords: 500 },
     incognito: { recentMaxRecords: 500, historyMaxRecords: 500 },
   };

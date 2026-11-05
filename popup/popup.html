@@ -58,7 +58,33 @@
 
         <div class="settings-body">
           <section class="settings-block">
-            <h2 class="settings-h2">条数上限</h2>
+            <div class="settings-heading">
+              <h2 class="settings-h2">恢复快捷键</h2>
+              <button class="help-btn" type="button" data-settings-help="shortcut" aria-label="查看恢复快捷键说明" aria-haspopup="dialog" aria-controls="settings-help-dialog">?</button>
+            </div>
+            <p class="settings-desc">一键恢复最近关闭的标签。</p>
+            <div class="shortcut-field">
+              <label class="field-label" for="restore-shortcut">快捷键</label>
+              <input id="restore-shortcut" class="field-input shortcut-input" type="text" readonly
+                autocomplete="off" placeholder="点击后按下组合键" aria-describedby="shortcut-help" />
+            </div>
+            <div class="shortcut-save-row">
+              <button id="save-restore-shortcut" class="primary-btn" type="button">保存</button>
+              <span id="shortcut-settings-status" class="status-text" role="status" hidden></span>
+            </div>
+            <p id="shortcut-settings-error" class="field-error" role="alert" hidden></p>
+            <p id="shortcut-help" class="settings-desc">点击输入框录入两键或三键，松手后保存。</p>
+            <div class="field-actions">
+              <button id="disable-restore-shortcut" class="secondary-btn" type="button">停用</button>
+              <button id="reset-restore-shortcut" class="secondary-btn" type="button">恢复默认</button>
+            </div>
+          </section>
+
+          <section class="settings-block">
+            <div class="settings-heading">
+              <h2 class="settings-h2">条数上限</h2>
+              <button class="help-btn" type="button" data-settings-help="limits" aria-label="查看条数上限说明" aria-haspopup="dialog" aria-controls="settings-help-dialog">?</button>
+            </div>
             <p id="max-scope-desc" class="settings-desc"></p>
             <div class="field-row">
               <label class="field-label" for="max-records" id="max-records-label">最多保存多少条</label>
@@ -102,10 +128,13 @@
           </section>
 
           <section class="settings-block">
-            <h2 class="settings-h2">弹窗宽度</h2>
-            <p class="settings-desc">默认 440px，可设置 360–800px（超出时按 360 或 800px 保存），普通与无痕窗口共用，保存后立即生效。</p>
+            <div class="settings-heading">
+              <h2 class="settings-h2">弹窗宽度</h2>
+              <button class="help-btn" type="button" data-settings-help="width" aria-label="查看弹窗宽度说明" aria-haspopup="dialog" aria-controls="settings-help-dialog">?</button>
+            </div>
+            <p class="settings-desc">360–800px，保存后立即生效。</p>
             <div class="field-row">
-              <label class="field-label" for="popup-width">弹窗宽度（px）</label>
+              <label class="field-label" for="popup-width">宽度（px）</label>
               <input
                 id="popup-width"
                 class="field-input"
@@ -119,13 +148,16 @@
             </div>
             <p id="popup-width-error" class="field-error" role="alert" hidden></p>
             <div class="field-actions">
-              <button id="reset-popup-width" class="secondary-btn" type="button">恢复默认宽度（440px）</button>
+              <button id="reset-popup-width" class="secondary-btn" type="button">恢复默认（440px）</button>
               <span id="popup-width-status" class="status-text" role="status" hidden></span>
             </div>
           </section>
 
           <section id="incognito-block" class="settings-block" hidden>
-            <h2 class="settings-h2">本次无痕会话</h2>
+            <div class="settings-heading">
+              <h2 class="settings-h2">本次无痕记录</h2>
+              <button class="help-btn" type="button" data-settings-help="incognito" aria-label="查看无痕记录说明" aria-haspopup="dialog" aria-controls="settings-help-dialog">?</button>
+            </div>
             <p id="incognito-status" class="settings-desc"></p>
             <p id="incognito-usage" class="settings-desc" hidden></p>
             <button id="clear-incognito-data" class="danger-btn" type="button">清空本次记录</button>
@@ -140,7 +172,10 @@
           </section>
 
           <section id="clear-view-block" class="settings-block">
-            <h2 class="settings-h2">清空当前列表</h2>
+            <div class="settings-heading">
+              <h2 class="settings-h2">清空当前列表</h2>
+              <button class="help-btn" type="button" data-settings-help="clear" aria-label="查看清空范围说明" aria-haspopup="dialog" aria-controls="settings-help-dialog">?</button>
+            </div>
             <p id="clear-view-desc" class="settings-desc"></p>
             <button id="clear-view" class="danger-btn" type="button">清空当前列表</button>
             <div id="clear-view-confirm" class="confirm-box" hidden>
@@ -154,19 +189,53 @@
           </section>
 
           <section id="manage-history-block" class="settings-block" hidden>
-            <h2 class="settings-h2">Chrome 历史</h2>
-            <p class="settings-desc">普通历史来自 Chrome 自身，扩展只读查询，不复制也不删除。</p>
+            <div class="settings-heading">
+              <h2 class="settings-h2">Chrome 历史</h2>
+              <button class="help-btn" type="button" data-settings-help="history" aria-label="查看 Chrome 历史说明" aria-haspopup="dialog" aria-controls="settings-help-dialog">?</button>
+            </div>
+            <p class="settings-desc">普通历史由 Chrome 管理。</p>
             <button id="manage-history" class="secondary-btn" type="button">在 Chrome 中管理历史</button>
             <p id="manage-history-status" class="field-error" role="alert" hidden></p>
           </section>
 
           <section class="settings-block">
-            <h2 class="settings-h2">数据说明</h2>
+            <div class="settings-heading">
+              <h2 class="settings-h2">调试日志</h2>
+              <button class="help-btn" type="button" data-settings-help="debug" aria-label="查看调试日志说明" aria-haspopup="dialog" aria-controls="settings-help-dialog">?</button>
+            </div>
+            <p class="settings-desc">仅记录快捷键处理状态，不含网址和输入内容。</p>
+            <div class="field-row">
+              <label class="debug-toggle"><input id="debug-enabled" type="checkbox" /> 开启调试日志</label>
+              <button id="view-debug-log" class="secondary-btn" type="button">查看日志</button>
+            </div>
+            <p id="debug-status" class="status-text" role="status" hidden></p>
+          </section>
+
+          <section class="settings-block">
+            <div class="settings-heading">
+              <h2 class="settings-h2">数据与隐私</h2>
+              <button class="help-btn" type="button" data-settings-help="privacy" aria-label="查看数据与隐私说明" aria-haspopup="dialog" aria-controls="settings-help-dialog">?</button>
+            </div>
             <p id="data-note" class="settings-desc"></p>
           </section>
         </div>
       </section>
     </div>
+
+    <dialog id="settings-help-dialog" class="settings-help-dialog" aria-labelledby="settings-help-title">
+      <header class="help-head">
+        <h2 id="settings-help-title" class="help-title"></h2>
+        <button id="settings-help-close" class="help-close" type="button" aria-label="关闭说明">×</button>
+      </header>
+      <div id="settings-help-content" class="help-content"></div>
+      <footer class="help-actions">
+        <div id="debug-actions" class="debug-actions" hidden>
+          <button id="copy-debug-log" class="secondary-btn" type="button">复制日志</button>
+          <button id="clear-debug-log" class="secondary-btn" type="button">清空日志</button>
+        </div>
+        <button id="settings-help-done" class="primary-btn" type="button">知道了</button>
+      </footer>
+    </dialog>
 
     <script type="module" src="popup.js"></script>
   </body>

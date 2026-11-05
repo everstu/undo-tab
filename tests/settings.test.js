@@ -16,12 +16,16 @@ test('schema 2 默认设置与旧版 maxRecords 迁移', () => {
   assert.deepEqual(normalizeSettings(null), {
     schemaVersion: 2,
     popupWidth: 440,
+    restoreShortcut: 'Alt+Shift+Z',
+    debugEnabled: false,
     normal: { maxRecords: 100, historyMaxRecords: 100 },
     incognito: { recentMaxRecords: 100, historyMaxRecords: 100 },
   });
   assert.deepEqual(normalizeSettings({ maxRecords: 42, popupWidth: 700 }), {
     schemaVersion: 2,
     popupWidth: 700,
+    restoreShortcut: 'Alt+Shift+Z',
+    debugEnabled: false,
     normal: { maxRecords: 42, historyMaxRecords: 42 },
     incognito: { recentMaxRecords: 42, historyMaxRecords: 42 },
   });
@@ -83,6 +87,8 @@ test('已保存的越界值在规范化时收紧到当前范围', () => {
   }), {
     schemaVersion: 2,
     popupWidth: 800,
+    restoreShortcut: 'Alt+Shift+Z',
+    debugEnabled: false,
     normal: { maxRecords: 10, historyMaxRecords: 1000 },
     incognito: { recentMaxRecords: 10, historyMaxRecords: 1000 },
   });
@@ -180,4 +186,37 @@ test('普通历史上限兼容旧值，独立保存且参与设置比较与校�
     { recentMaxRecords: 100, historyMaxRecords: 10 });
   assert.deepEqual(normalizeSettings({ normal: { maxRecords: 'x', historyMaxRecords: null } }).normal,
     { maxRecords: 100, historyMaxRecords: 100 });
+});
+
+test('自定义快捷键兼容旧设置，停用值保留，单独修改不重置其他设置', () => {
+  const current = normalizeSettings({ popupWidth: 600, normal: { maxRecords: 14 }, restoreShortcut: 'alt+z' });
+  assert.equal(current.restoreShortcut, 'Alt+Z');
+  const saved = mergeSettings(current, { restoreShortcut: 'Ctrl+Alt+Z' });
+  assert.equal(saved.errors.length, 0);
+  assert.equal(saved.settings.restoreShortcut, 'Ctrl+Alt+Z');
+  assert.equal(saved.changed, true);
+  assert.equal(settingsEqual(current, saved.settings), false);
+  assert.deepEqual(saved.settings.normal, current.normal);
+  assert.deepEqual(saved.settings.incognito, current.incognito);
+  assert.equal(saved.settings.popupWidth, 600);
+  const disabled = mergeSettings(saved.settings, { restoreShortcut: null });
+  assert.equal(normalizeSettings(disabled.settings).restoreShortcut, null);
+  const invalid = mergeSettings(current, { restoreShortcut: 'Ctrl+Alt+Shift+Z' });
+  assert.equal(invalid.changed, false);
+  assert.deepEqual(invalid.errors, [{ field: 'restoreShortcut', reason: 'too-many-modifiers' }]);
+  assert.equal(normalizeSettings({ restoreShortcut: 'bad' }).restoreShortcut, 'Alt+Shift+Z');
+});
+
+test('调试日志默认关闭，开关只接受布尔值且不重置原设置', () => {
+  const current = normalizeSettings({ restoreShortcut: 'Ctrl+Alt+Y', popupWidth: 600 });
+  assert.equal(current.debugEnabled, false);
+  assert.equal(normalizeSettings({ debugEnabled: 'true' }).debugEnabled, false);
+  const enabled = mergeSettings(current, { debugEnabled: true });
+  assert.deepEqual(enabled.errors, []);
+  assert.equal(enabled.settings.debugEnabled, true);
+  assert.equal(enabled.settings.restoreShortcut, 'Ctrl+Alt+Y');
+  assert.equal(enabled.settings.popupWidth, 600);
+  assert.equal(settingsEqual(current, enabled.settings), false);
+  assert.deepEqual(mergeSettings(enabled.settings, { debugEnabled: 1 }).errors,
+    [{ field: 'debugEnabled', reason: 'invalid-boolean' }]);
 });

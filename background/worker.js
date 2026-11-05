@@ -1,3 +1,4 @@
+import { ERROR_CODES, MESSAGES, MODES } from '../shared/constants.js';
 import { createQueue } from '../shared/queue.js';
 import { createHistoryService } from './history-service.js';
 import { createIncognitoSession } from './incognito-session.js';
@@ -7,6 +8,9 @@ import { migrateLegacyData } from './migrator.js';
 import { createNavigationTracker } from './navigation-tracker.js';
 import { createNormalStore } from './normal-store.js';
 import { createSettingsStore } from './settings-store.js';
+import { createShortcutDebug } from './shortcut-debug.js';
+import { createShortcutRuntime } from './shortcut-runtime.js';
+import { captureShortcutRequest, resolveShortcutContext, restoreRecentTab } from './shortcut-handler.js';
 import { createTabTracker } from './tab-tracker.js';
 
 /**
@@ -49,12 +53,20 @@ export function createUndoTabWorker({ chrome, logger = console }) {
     logger,
   });
   const queue = createQueue();
+  const debugLog = createShortcutDebug({ sessionArea });
+  const shortcutRuntime = createShortcutRuntime({ chromeApi: chrome, getSettings: () => settingsStore.get(),
+    getSession: () => incognitoSession.peekContext(), debugLog });
+  // 仅内存保留每个窗口最近一次已匹配快捷键的结果，不保存网址、标题或输入内容。
+  const shortcutResults = new Map();
   const handleMessage = createMessageHandler({
     settingsStore,
     normalStore,
     incognitoSession,
     historyService,
     chromeApi: chrome,
+    getShortcutResult: (windowId) => shortcutResults.get(windowId),
+    debugLog,
+    shortcutRuntime,
     logger,
   });
 
@@ -84,6 +96,10 @@ export function createUndoTabWorker({ chrome, logger = console }) {
         await incognitoWindows.sync();
         await tracker.init();
         await enforceLimits(settings);
+        debugLog.setEnabled(settings.debugEnabled);
+        await debugLog.syncSession(incognitoSession.peekContext());
+        // 监听补载独立进行；网页无响应不能挡住记录、恢复或最后一个无痕窗口的清理。
+        void shortcutRuntime.activateOpenTabs().catch(() => {});
       })().catch((error) => {
         readyPromise = null;
         throw error;
@@ -96,13 +112,15 @@ export function createUndoTabWorker({ chrome, logger = console }) {
     return queue(async () => {
       await ensureReady();
       await incognitoWindows.ensurePermission();
+      await debugLog.syncSession(incognitoSession.peekContext());
       // 会话已核对后再补写；补写失败不能阻断用户清空/查询等操作。
       try {
         await tracker.flushPendingCloses();
       } catch (error) {
         logger.warn('undo-tab: 待写记录补写失败，稍后重试', error && error.name ? error.name : 'error');
       }
-      return task();
+      try { return await task(); }
+      finally { await debugLog.syncSession(incognitoSession.peekContext()); }
     });
   }
 
@@ -110,7 +128,8 @@ export function createUndoTabWorker({ chrome, logger = console }) {
   function runCritical(task) {
     return queue(async () => {
       await ensureReady();
-      return task();
+      try { return await task(); }
+      finally { await debugLog.syncSession(incognitoSession.peekContext()); }
     });
   }
 
@@ -141,8 +160,9 @@ export function createUndoTabWorker({ chrome, logger = console }) {
     runCriticalInBackground(() => incognitoWindows.sync());
   });
 
-  chrome.windows.onRemoved.addListener(() => {
+  chrome.windows.onRemoved.addListener((windowId) => {
     runCriticalInBackground(async () => {
+      shortcutResults.delete(windowId);
       await incognitoWindows.sync();
       // 会话已结束的旧无痕 pending 会被丢弃；仍有效的普通 pending 可继续补写。
       try {
@@ -156,6 +176,13 @@ export function createUndoTabWorker({ chrome, logger = console }) {
   chrome.tabs.onCreated.addListener((tab) => {
     const captured = incognitoSession.peekContext();
     runInBackground(() => tracker.handleTabCreated(tab, captured));
+  });
+
+  chrome.tabs.onActivated.addListener(({ tabId }) => {
+    ensureReady().then(async () => {
+      const tab = await chrome.tabs.get(tabId);
+      await shortcutRuntime.activateTab(tab);
+    }).catch(() => {});
   });
 
   chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
@@ -199,8 +226,49 @@ export function createUndoTabWorker({ chrome, logger = console }) {
   chrome.webNavigation.onReferenceFragmentUpdated.addListener((details) => handleNavigation(details));
 
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-    if (!isTrustedSender(sender, chrome)) return false;
-    runExclusive(() => handleMessage(message, sender))
+    let task;
+    if (message?.type === MESSAGES.restoreShortcut || message?.type === MESSAGES.debugShortcutEvent) {
+      const request = captureShortcutRequest(message, sender, chrome);
+      if (!request) return false;
+      const capturedSession = incognitoSession.peekContext();
+      const isDebugEvent = message.type === MESSAGES.debugShortcutEvent;
+      const debugEvent = isDebugEvent ? message.event : null;
+      if (isDebugEvent && !['listener-ready', 'matched', 'ignored-editable', 'ignored-repeat'].includes(debugEvent)) return false;
+      task = async () => {
+        const settings = await settingsStore.get();
+        if (!settings.restoreShortcut || request.shortcut !== settings.restoreShortcut) {
+          return { ok: false, code: 'invalid-shortcut' };
+        }
+        const context = await resolveShortcutContext(request, chrome);
+        const trace = (event, code = null) => context ? debugLog.add({ event, code, mode: context.mode,
+          windowId: context.windowId, tabId: request.tabId, shortcut: request.shortcut,
+          sessionId: capturedSession?.active ? capturedSession.sessionId : incognitoSession.peekContext()?.sessionId }) : Promise.resolve();
+        if (debugEvent) {
+          await trace(debugEvent);
+          return { ok: true };
+        }
+        await trace('shortcut-received');
+        let result;
+        try {
+          result = await restoreRecentTab({ context, capturedSession, chromeApi: chrome, normalStore, incognitoSession });
+        } catch (error) {
+          result = { ok: false, code: error?.code === ERROR_CODES.storageFailure ? ERROR_CODES.storageFailure : ERROR_CODES.unknown };
+        }
+        if (context) {
+          shortcutResults.set(context.windowId, {
+            ok: result.ok, code: result.code || null, at: Date.now(), shortcut: request.shortcut, mode: context.mode,
+            sessionId: context.mode === MODES.incognito
+              ? capturedSession?.active ? capturedSession.sessionId : incognitoSession.peekContext()?.sessionId : null,
+          });
+        }
+        await trace('restore-result', result.ok ? 'restored' : result.code);
+        return result;
+      };
+    } else {
+      if (!isTrustedSender(sender, chrome)) return false;
+      task = () => handleMessage(message, sender);
+    }
+    runExclusive(task)
       .then((response) => sendResponse(response))
       .catch(() => {
         sendResponse({
@@ -216,6 +284,6 @@ export function createUndoTabWorker({ chrome, logger = console }) {
     runExclusive,
     queue,
     syncIncognitoWindows: () => incognitoWindows.sync(),
-    stores: { settingsStore, normalStore, incognitoSession, historyService, tracker },
+    stores: { settingsStore, normalStore, incognitoSession, historyService, tracker, debugLog, shortcutRuntime },
   };
 }

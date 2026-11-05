@@ -298,6 +298,26 @@ try {
       assertEqual(info.width, '440px', '弹窗计算宽度');
       return 'schema 2，默认 440px';
     });
+
+    await must('A3 设置页直接录入并保存两键/三键快捷键', async () => {
+      await openSettings();
+      assertEqual(await evaluatePopup("document.getElementById('restore-shortcut').value"), 'Alt+Shift+Z', '默认快捷键');
+      for (const [modifiers, value] of [[1, 'Alt+Z'], [3, 'Ctrl+Alt+Z'], [9, 'Alt+Shift+Z']]) {
+        await evaluatePopup("document.getElementById('restore-shortcut').focus()");
+        for (const type of ['keyDown', 'keyUp']) {
+          await harness.browser.send('Input.dispatchKeyEvent', { type, modifiers, key: 'z', code: 'KeyZ', windowsVirtualKeyCode: 90 }, popup.sessionId);
+        }
+        assertEqual(await evaluatePopup("document.getElementById('restore-shortcut').value"), value, '按键录入');
+        await evaluatePopup("document.getElementById('save-restore-shortcut').click()");
+        await waitFor(async () => (await storageLocal()).settings.restoreShortcut === value, { label: `保存 ${value}` });
+      }
+      await capturePopup('shortcut-settings.png');
+      assert(!(await harness.targets()).some((item) => item.url.startsWith('chrome://extensions/shortcuts')), '设置快捷键不应跳转');
+      await evaluatePopup("document.getElementById('reset-restore-shortcut').click()");
+      await waitFor(async () => (await storageLocal()).settings.restoreShortcut === 'Alt+Shift+Z');
+      await backToList();
+      return 'Alt+Z / Ctrl+Alt+Z / Alt+Shift+Z 均在插件设置中录入保存，无页面跳转';
+    });
   });
 
   await group('B 普通最近关闭与撤销', async () => {
@@ -410,7 +430,7 @@ try {
       }))()`);
       assertEqual(panel.manageVisible, true, '管理历史入口');
       assertEqual(panel.clearViewVisible, false, '普通历史不应有清空入口');
-      assert(/只读查询/.test(panel.dataNote), '数据说明');
+      assert(/本机.*不上传/.test(panel.dataNote), '简短数据说明');
       await backToList();
       return '只读入口可见，无清空入口';
     });
@@ -438,7 +458,7 @@ try {
       for (const limit of [100, 200]) {
         await openSettings();
         assertEqual(await evaluatePopup("document.getElementById('history-limit-block').hidden"), false, '普通历史上限输入可见');
-        assertEqual(await evaluatePopup("document.getElementById('history-max-records-label').textContent"), '历史记录最多展示多少条', '普通历史标签');
+        assertEqual(await evaluatePopup("document.getElementById('history-max-records-label').textContent"), '历史展示条数', '普通历史标签');
         await evaluatePopup(`(() => {
           const input = document.getElementById('history-max-records');
           input.value = '${limit}';

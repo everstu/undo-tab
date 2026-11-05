@@ -17,6 +17,8 @@ import {
 } from '../shared/settings.js';
 import { entrySignature } from '../shared/entries.js';
 import { formatRelativeTime } from '../shared/time.js';
+import { createShortcutRecorder, DEFAULT_RESTORE_SHORTCUT, normalizeShortcut, validateShortcut } from '../shared/shortcut-keys.js';
+import { installShortcutListener } from '../shared/shortcut-listener.js';
 import { initialForRecord, recordTitle } from '../shared/urls.js';
 import {
   canClear,
@@ -30,6 +32,8 @@ import {
   maxScopeText,
   paginate,
   quotaWarningText,
+  settingsHelp,
+  shortcutDiagnosticsHelp,
   storageUsageText,
   trimConfirmText,
 } from './state.js';
@@ -51,6 +55,18 @@ const ui = {
   listView: document.getElementById('list-view'),
   settingsView: document.getElementById('settings-view'),
   backToList: document.getElementById('back-to-list'),
+  restoreShortcut: document.getElementById('restore-shortcut'),
+  saveRestoreShortcut: document.getElementById('save-restore-shortcut'),
+  disableRestoreShortcut: document.getElementById('disable-restore-shortcut'),
+  resetRestoreShortcut: document.getElementById('reset-restore-shortcut'),
+  shortcutSettingsError: document.getElementById('shortcut-settings-error'),
+  shortcutSettingsStatus: document.getElementById('shortcut-settings-status'),
+  debugEnabled: document.getElementById('debug-enabled'),
+  viewDebugLog: document.getElementById('view-debug-log'),
+  debugStatus: document.getElementById('debug-status'),
+  debugActions: document.getElementById('debug-actions'),
+  copyDebugLog: document.getElementById('copy-debug-log'),
+  clearDebugLog: document.getElementById('clear-debug-log'),
   maxScopeDesc: document.getElementById('max-scope-desc'),
   maxRecordsLabel: document.getElementById('max-records-label'),
   maxRecords: document.getElementById('max-records'),
@@ -92,6 +108,11 @@ const ui = {
   manageHistory: document.getElementById('manage-history'),
   manageHistoryStatus: document.getElementById('manage-history-status'),
   dataNote: document.getElementById('data-note'),
+  helpDialog: document.getElementById('settings-help-dialog'),
+  helpTitle: document.getElementById('settings-help-title'),
+  helpContent: document.getElementById('settings-help-content'),
+  helpClose: document.getElementById('settings-help-close'),
+  helpDone: document.getElementById('settings-help-done'),
 };
 
 const state = {
@@ -129,7 +150,16 @@ const state = {
   pendingMax: null,
   limitRequestSeq: 0,
   statusTimers: new Map(),
+  shortcutDraft: undefined,
+  shortcutDraftError: null,
+  shortcutSettingsSupported: false,
+  shortcutSaving: false,
+  debugSaving: false,
 };
+
+const shortcutRecorder = createShortcutRecorder();
+let helpTrigger = null;
+let debugText = '';
 
 function sendMessage(type, payload = {}) {
   return chrome.runtime
@@ -159,6 +189,7 @@ function currentMax(view = state.view) {
 
 function applyContext(data) {
   if (data.mode === MODES.incognito || data.mode === MODES.normal) state.mode = data.mode;
+  state.shortcutSettingsSupported = Object.prototype.hasOwnProperty.call(data.settings || {}, 'restoreShortcut');
   applySettings(data.settings);
   state.incognitoAllowed = data.incognitoAllowed === true;
   const session = data.session || {};
@@ -579,6 +610,9 @@ function showPanel(panel) {
 }
 
 function openSettings() {
+  shortcutRecorder.reset();
+  state.shortcutDraft = undefined;
+  state.shortcutDraftError = null;
   state.pendingMax = null;
   state.limitRequestSeq += 1;
   ui.trimConfirm.hidden = true;
@@ -592,11 +626,177 @@ function openSettings() {
   clearStatus(ui.clearViewStatus);
   clearStatus(ui.clearIncognitoStatus);
   clearStatus(ui.manageHistoryStatus);
+  clearFieldError(ui.shortcutSettingsError, ui.restoreShortcut);
   showPanel('settings');
   syncSettingsFields({ force: true });
 }
 
+function openSettingsHelp(topic, trigger) {
+  const help = settingsHelp(topic, state.mode, state.view);
+  if (!help) return;
+  openHelpContent(help, trigger);
+}
+
+function openHelpContent(help, trigger) {
+  ui.debugActions.hidden = true;
+  debugText = '';
+  ui.helpTitle.textContent = help.title;
+  ui.helpContent.textContent = '';
+  for (const [title, text] of help.sections) {
+    const heading = document.createElement('h3');
+    heading.textContent = title;
+    const paragraph = document.createElement('p');
+    paragraph.textContent = text;
+    ui.helpContent.append(heading, paragraph);
+  }
+  helpTrigger = trigger;
+  if (!ui.helpDialog.open) ui.helpDialog.showModal();
+  ui.helpContent.scrollTop = 0;
+  ui.helpClose.focus();
+}
+
+async function saveRestoreShortcut(value) {
+  if (state.shortcutSaving) return;
+  clearFieldError(ui.shortcutSettingsError, ui.restoreShortcut);
+  clearStatus(ui.shortcutSettingsStatus);
+  if (value === undefined && state.shortcutDraftError) {
+    showFieldError(ui.shortcutSettingsError, ui.restoreShortcut, describeFieldError('restoreShortcut', state.shortcutDraftError));
+    return;
+  }
+  const validation = validateShortcut(value === undefined ? ui.restoreShortcut.value : value);
+  if (!validation.ok) {
+    showFieldError(ui.shortcutSettingsError, ui.restoreShortcut, describeFieldError('restoreShortcut', validation.reason));
+    return;
+  }
+  if (!state.contextResolved || state.contextError) {
+    showFieldError(ui.shortcutSettingsError, ui.restoreShortcut, '无法识别当前窗口，快捷键未保存，请重新打开插件后重试');
+    return;
+  }
+  if (!state.shortcutSettingsSupported) {
+    showFieldError(ui.shortcutSettingsError, ui.restoreShortcut, '当前后台仍未加载自定义快捷键功能，请在扩展管理页重新加载 Undo Tab 后再保存（仅刷新网页不会更新后台）');
+    return;
+  }
+  const shortcut = validation.value;
+  state.shortcutSaving = true;
+  for (const button of [ui.saveRestoreShortcut, ui.disableRestoreShortcut, ui.resetRestoreShortcut]) button.disabled = true;
+  ui.saveRestoreShortcut.textContent = '保存中…';
+  try {
+    const response = await sendMessage(MESSAGES.updateSettings, {
+      windowId: state.windowId, patch: { restoreShortcut: shortcut },
+    });
+    if (!response.ok) {
+      const error = response.error;
+      const message = error?.code === 'invalid-request' && (!error.message || error.message === '请求无效')
+        ? '后台未识别快捷键保存参数，请在扩展管理页重新加载 Undo Tab 后重试'
+        : error?.message || '后台没有提供保存失败的原因，请重新加载扩展后重试';
+      showFieldError(ui.shortcutSettingsError, ui.restoreShortcut, message);
+      return;
+    }
+    if (!Object.prototype.hasOwnProperty.call(response.data?.settings || {}, 'restoreShortcut') ||
+        normalizeShortcut(response.data.settings.restoreShortcut) !== shortcut) {
+      showFieldError(ui.shortcutSettingsError, ui.restoreShortcut, '后台返回的设置中未保存该快捷键，请重新加载 Undo Tab 后重试');
+      return;
+    }
+    applySettings(response.data.settings);
+    state.shortcutDraft = undefined;
+    state.shortcutDraftError = null;
+    ui.restoreShortcut.value = state.settings.restoreShortcut || '';
+    ui.restoreShortcut.placeholder = state.settings.restoreShortcut ? '点击后按下组合键' : '已停用，点击后录入';
+    showStatus(ui.shortcutSettingsStatus, shortcut ? `已保存 ${shortcut}` : '已停用恢复快捷键');
+  } finally {
+    state.shortcutSaving = false;
+    for (const button of [ui.saveRestoreShortcut, ui.disableRestoreShortcut, ui.resetRestoreShortcut]) button.disabled = false;
+    ui.saveRestoreShortcut.textContent = '保存';
+  }
+}
+
+async function saveDebugEnabled() {
+  if (state.debugSaving) return;
+  state.debugSaving = true;
+  ui.debugEnabled.disabled = true;
+  clearStatus(ui.debugStatus);
+  try {
+    const response = await sendMessage(MESSAGES.updateSettings, {
+      windowId: state.windowId, patch: { debugEnabled: ui.debugEnabled.checked },
+    });
+    if (!response.ok) {
+      showStatus(ui.debugStatus, response.error?.message || '调试开关保存失败，请重试', { error: true });
+      return;
+    }
+    applySettings(response.data.settings);
+    showStatus(ui.debugStatus, state.settings.debugEnabled ? '已开启，试按快捷键后查看日志' : '已关闭调试日志');
+  } finally {
+    state.debugSaving = false;
+    ui.debugEnabled.disabled = false;
+    ui.debugEnabled.checked = state.settings.debugEnabled;
+  }
+}
+
+async function openDebugLog({ clear = false } = {}) {
+  ui.viewDebugLog.disabled = true;
+  ui.clearDebugLog.disabled = true;
+  try {
+    const [log, status] = await Promise.all([
+      sendMessage(clear ? MESSAGES.clearDebugLog : MESSAGES.getDebugLog, { windowId: state.windowId }),
+      sendMessage(MESSAGES.getShortcutDiagnostics, { windowId: state.windowId }),
+    ]);
+    if (!log.ok) {
+      const message = log.error?.message || '暂时无法读取日志，请重试';
+      if (ui.helpDialog.open && !ui.debugActions.hidden) {
+        let error = document.getElementById('debug-log-error');
+        if (!error) {
+          error = document.createElement('p');
+          error.id = 'debug-log-error';
+          error.className = 'field-error';
+          error.setAttribute('role', 'alert');
+          ui.helpContent.prepend(error);
+        }
+        error.textContent = message;
+      } else showStatus(ui.debugStatus, message, { error: true });
+      return;
+    }
+    const help = status.ok ? shortcutDiagnosticsHelp(status.data) : { title: '调试日志', sections: [] };
+    help.sections.unshift(['日志状态', `${log.data.enabled ? '已开启' : '已关闭'}，仅显示当前${state.mode === MODES.incognito ? '无痕' : '普通'}模式的日志。${log.data.storageError ? '临时存储不可用，目前仅保存在内存中。' : ''}`]);
+    openHelpContent(help, ui.viewDebugLog);
+    debugText = JSON.stringify({
+      version: 1,
+      mode: state.mode,
+      enabled: log.data.enabled,
+      page: status.ok ? status.data.page : { state: 'unavailable' },
+      recentCount: status.ok ? status.data.recentCount : null,
+      last: status.ok ? status.data.last : null,
+      entries: log.data.entries,
+    }, null, 2);
+    const output = document.createElement('textarea');
+    output.id = 'debug-log-output';
+    output.className = 'debug-output';
+    output.readOnly = true;
+    output.setAttribute('aria-label', '快捷键调试日志');
+    output.value = debugText;
+    ui.helpContent.append(output);
+    ui.debugActions.hidden = false;
+  } finally {
+    ui.viewDebugLog.disabled = false;
+    ui.clearDebugLog.disabled = false;
+  }
+}
+
+async function copyDebugLog() {
+  try {
+    await navigator.clipboard.writeText(debugText);
+    ui.copyDebugLog.textContent = '已复制';
+  } catch {
+    document.getElementById('debug-log-output')?.select();
+    ui.copyDebugLog.textContent = '请按 Ctrl+C';
+  }
+}
+
 function syncSettingsFields({ force = false } = {}) {
+  if (!state.debugSaving) ui.debugEnabled.checked = state.settings.debugEnabled;
+  if (state.shortcutDraft === undefined) {
+    ui.restoreShortcut.value = state.settings.restoreShortcut || '';
+    ui.restoreShortcut.placeholder = state.settings.restoreShortcut ? '点击后按下组合键' : '已停用，点击后录入';
+  }
   if (force || document.activeElement !== ui.maxRecords) ui.maxRecords.value = String(currentMax(VIEWS.recent));
   if (force || document.activeElement !== ui.historyMaxRecords) {
     ui.historyMaxRecords.value = String(currentMax(VIEWS.history));
@@ -607,12 +807,12 @@ function syncSettingsFields({ force = false } = {}) {
   ui.maxScopeDesc.textContent = maxScopeText(state.mode);
   ui.maxRecordsLabel.textContent = maxLabel(state.mode);
   ui.historyMaxRecordsLabel.textContent = state.mode === MODES.incognito
-    ? '历史记录最多保留多少条'
-    : '历史记录最多展示多少条';
+    ? '历史保留条数'
+    : '历史展示条数';
   ui.dataNote.textContent = dataNote(state.mode);
   ui.incognitoStatus.textContent = state.sessionActive
-    ? '本次无痕会话有效；关闭最后一个无痕窗口后，最近关闭与访问历史会自动清空。'
-    : '本次无痕会话已结束，没有可读取的无痕记录。';
+    ? '关闭所有无痕窗口后自动清空。'
+    : '本次无痕会话已结束。';
   ui.clearIncognitoData.disabled = !state.sessionActive;
   const showUsage = state.mode === MODES.incognito && state.sessionActive && state.storage !== null;
   ui.incognitoUsage.hidden = !showUsage;
@@ -627,28 +827,25 @@ function syncSettingsSections() {
   ui.clearViewBlock.hidden = !clearable;
   if (clearable) {
     ui.clearView.textContent = clearScopeText(state.mode, state.view);
-    ui.clearViewDesc.textContent = state.view === VIEWS.recent
-      ? (incognito
-          ? '只清空本次无痕会话的最近关闭，不影响访问历史；普通数据不受影响。'
-          : '只清空普通最近关闭，不影响 Chrome 历史，也不影响无痕数据。')
-      : '只清空本次无痕会话的访问历史，不影响最近关闭。';
+    ui.clearViewDesc.textContent = '仅清空当前列表，其他列表不受影响。';
     ui.clearViewConfirmText.textContent = clearConfirmText(state.mode, state.view);
   }
   ui.manageHistoryBlock.hidden = state.mode !== MODES.normal || state.view !== VIEWS.history;
 }
 
 /** notice 用于“越界输入已按边界值保存”，以提醒色显示并停留更久。 */
-function showStatus(element, text, { notice = false } = {}) {
+function showStatus(element, text, { notice = false, error = false } = {}) {
   // 每个状态元素独立计时，避免后一个提示取消前一个的自动隐藏。
   window.clearTimeout(state.statusTimers.get(element));
   element.textContent = text;
   element.classList.toggle('is-notice', notice);
+  element.classList.toggle('is-error', error);
   element.hidden = false;
   state.statusTimers.set(element, window.setTimeout(() => {
     state.statusTimers.delete(element);
     element.hidden = true;
     element.textContent = '';
-    element.classList.remove('is-notice');
+    element.classList.remove('is-notice', 'is-error');
   }, notice ? 6000 : 3200));
 }
 
@@ -657,7 +854,7 @@ function clearStatus(element) {
   state.statusTimers.delete(element);
   element.hidden = true;
   element.textContent = '';
-  element.classList.remove('is-notice');
+  element.classList.remove('is-notice', 'is-error');
 }
 
 function showFieldError(element, input, text) {
@@ -1011,12 +1208,76 @@ ui.clearIncognitoNo.addEventListener('click', () => {
 ui.clearIncognitoYes.addEventListener('click', () => void clearIncognitoSession());
 
 ui.manageHistory.addEventListener('click', () => void openChromeHistory());
+ui.restoreShortcut.addEventListener('keydown', (event) => {
+  if (event.key === 'Tab' && !event.ctrlKey && !event.altKey && !event.metaKey) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (state.shortcutSaving) return;
+  if (event.key === 'Escape') {
+    shortcutRecorder.reset();
+    state.shortcutDraft = undefined;
+    state.shortcutDraftError = null;
+    ui.restoreShortcut.value = state.settings.restoreShortcut || '';
+    clearFieldError(ui.shortcutSettingsError, ui.restoreShortcut);
+    return;
+  }
+  const recording = shortcutRecorder.keyDown(event);
+  clearFieldError(ui.shortcutSettingsError, ui.restoreShortcut);
+  clearStatus(ui.shortcutSettingsStatus);
+  state.shortcutDraft = recording.display;
+  state.shortcutDraftError = recording.ok ? null : recording.reason;
+  ui.restoreShortcut.value = recording.display;
+  if (!recording.ok && recording.reason !== 'missing-key') {
+    showFieldError(ui.shortcutSettingsError, ui.restoreShortcut, describeFieldError('restoreShortcut', recording.reason));
+  }
+});
+ui.restoreShortcut.addEventListener('keyup', (event) => shortcutRecorder.keyUp(event));
+ui.restoreShortcut.addEventListener('blur', () => shortcutRecorder.reset());
+ui.saveRestoreShortcut.addEventListener('click', () => void saveRestoreShortcut());
+ui.disableRestoreShortcut.addEventListener('click', () => void saveRestoreShortcut(null));
+ui.resetRestoreShortcut.addEventListener('click', () => void saveRestoreShortcut(DEFAULT_RESTORE_SHORTCUT));
+ui.debugEnabled.addEventListener('change', () => void saveDebugEnabled());
+ui.viewDebugLog.addEventListener('click', () => void openDebugLog());
+ui.clearDebugLog.addEventListener('click', () => void openDebugLog({ clear: true }));
+ui.copyDebugLog.addEventListener('click', () => void copyDebugLog());
+
+for (const trigger of document.querySelectorAll('[data-settings-help]')) {
+  trigger.addEventListener('click', () => openSettingsHelp(trigger.dataset.settingsHelp, trigger));
+}
+ui.helpClose.addEventListener('click', () => ui.helpDialog.close());
+ui.helpDone.addEventListener('click', () => ui.helpDialog.close());
+ui.helpDialog.addEventListener('close', () => {
+  const trigger = helpTrigger;
+  helpTrigger = null;
+  debugText = '';
+  ui.copyDebugLog.textContent = '复制日志';
+  trigger?.focus();
+});
+ui.helpDialog.addEventListener('click', (event) => {
+  if (event.target !== ui.helpDialog) return;
+  const rect = ui.helpDialog.getBoundingClientRect();
+  if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) {
+    ui.helpDialog.close();
+  }
+});
 
 document.addEventListener('keydown', (event) => {
+  if (ui.helpDialog.open) return;
+  if (event.defaultPrevented) return;
   if (event.key === 'Escape' && state.panel === 'settings') {
     showPanel('list');
     render();
   }
+});
+
+installShortcutListener({
+  target: window,
+  getShortcut: () => state.settings.restoreShortcut,
+  shouldIgnore: () => state.panel === 'settings' || !state.contextResolved,
+  onTrigger: async (shortcut) => {
+    const response = await sendMessage(MESSAGES.restoreShortcut, { windowId: state.windowId, shortcut });
+    if (response.ok) await loadView();
+  },
 });
 
 chrome.storage.onChanged.addListener((changes, areaName) => {

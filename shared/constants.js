@@ -2,6 +2,8 @@
  * 全扩展共用常量。普通与无痕使用独立数据域，不共享记录集合或条数配额。
  */
 
+import { DEFAULT_RESTORE_SHORTCUT } from './shortcut-keys.js';
+
 export const SCHEMA_VERSION = 2;
 
 /** 窗口模式。值来自 Window.incognito / Tab.incognito。 */
@@ -58,6 +60,8 @@ export const DEFAULT_POPUP_WIDTH = 440;
 export const DEFAULT_SETTINGS = Object.freeze({
   schemaVersion: SCHEMA_VERSION,
   popupWidth: DEFAULT_POPUP_WIDTH,
+  restoreShortcut: DEFAULT_RESTORE_SHORTCUT,
+  debugEnabled: false,
   normal: Object.freeze({ maxRecords: 100, historyMaxRecords: 100 }),
   incognito: Object.freeze({ recentMaxRecords: 100, historyMaxRecords: 100 }),
 });
@@ -92,6 +96,12 @@ export const MESSAGES = Object.freeze({
   clearIncognitoData: 'undoTab:clearIncognitoData',
   updateSettings: 'undoTab:updateSettings',
   getTrimPreview: 'undoTab:getTrimPreview',
+  restoreShortcut: 'undoTab:restoreShortcut',
+  getShortcutDiagnostics: 'undoTab:getShortcutDiagnostics',
+  shortcutStatus: 'undoTab:shortcutStatus',
+  getDebugLog: 'undoTab:getDebugLog',
+  clearDebugLog: 'undoTab:clearDebugLog',
+  debugShortcutEvent: 'undoTab:debugShortcutEvent',
 });
 
 export const ERROR_CODES = Object.freeze({

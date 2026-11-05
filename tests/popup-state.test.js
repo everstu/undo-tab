@@ -12,6 +12,7 @@ import {
   maxLabel,
   maxScopeText,
   paginate,
+  settingsHelp,
   trimConfirmText,
 } from '../popup/state.js';
 
@@ -97,12 +98,16 @@ test('清空与裁剪文案分别说明范围', () => {
 });
 
 test('设置说明文案', () => {
-  assert.match(maxScopeText('normal'), /Chrome 历史/);
-  assert.match(maxScopeText('normal'), /展示上限分别设置/);
+  assert.match(maxScopeText('normal'), /普通窗口.*分别设置/);
   assert.match(maxScopeText('incognito'), /分别设置/);
   assert.match(maxLabel('incognito'), /最近关闭/);
-  assert.match(dataNote('normal'), /只读查询/);
-  assert.match(dataNote('incognito'), /关闭最后一个无痕窗口/);
+  assert.match(dataNote('normal'), /本机.*不上传/);
+  assert.match(dataNote('incognito'), /临时.*不上传/);
+  const detail = (topic, mode) => settingsHelp(topic, mode).sections.flat().join(' ');
+  assert.match(detail('limits', 'normal'), /展示上限不会删除 Chrome 历史/);
+  assert.match(detail('limits', 'incognito'), /不会裁剪另一列表/);
+  assert.match(detail('privacy', 'normal'), /只读查询/);
+  assert.match(detail('privacy', 'incognito'), /关闭最后一个无痕窗口/);
 });
 
 test('存储占用与配额提示文案', async () => {

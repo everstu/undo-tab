@@ -1,4 +1,5 @@
 import { DEFAULT_SETTINGS, LIMITS, MODES, SCHEMA_VERSION, VIEWS } from './constants.js';
+import { describeShortcutError, normalizeShortcut, validateShortcut } from './shortcut-keys.js';
 
 const INTEGER_PATTERN = /^-?\d+$/;
 
@@ -84,9 +85,12 @@ export function normalizeSettings(raw) {
   const popupWidth = validatePopupWidth(source.popupWidth);
   const normalMax = normalizeMaxRecords(source.normal, source.maxRecords);
   const normalHistory = validateStoredMaxRecords(source.normal?.historyMaxRecords);
+  const shortcut = normalizeShortcut(source.restoreShortcut);
   return {
     schemaVersion: SCHEMA_VERSION,
     popupWidth: popupWidth.ok ? popupWidth.value : DEFAULT_SETTINGS.popupWidth,
+    restoreShortcut: shortcut === undefined ? DEFAULT_SETTINGS.restoreShortcut : shortcut,
+    debugEnabled: source.debugEnabled === true,
     normal: { maxRecords: normalMax, historyMaxRecords: normalHistory.ok ? normalHistory.value : normalMax },
     incognito: normalizeIncognito(source.incognito, source.maxRecords),
   };
@@ -97,6 +101,8 @@ export function settingsEqual(a, b) {
   return (
     a.schemaVersion === b.schemaVersion &&
     a.popupWidth === b.popupWidth &&
+    a.restoreShortcut === b.restoreShortcut &&
+    a.debugEnabled === b.debugEnabled &&
     a.normal?.maxRecords === b.normal?.maxRecords &&
     a.normal?.historyMaxRecords === b.normal?.historyMaxRecords &&
     a.incognito?.recentMaxRecords === b.incognito?.recentMaxRecords &&
@@ -114,6 +120,8 @@ export function mergeSettings(current, patch) {
   const next = {
     schemaVersion: SCHEMA_VERSION,
     popupWidth: base.popupWidth,
+    restoreShortcut: base.restoreShortcut,
+    debugEnabled: base.debugEnabled,
     normal: { ...base.normal },
     incognito: { ...base.incognito },
   };
@@ -127,6 +135,17 @@ export function mergeSettings(current, patch) {
     const result = validatePopupWidth(patch.popupWidth);
     if (result.ok) next.popupWidth = result.value;
     else errors.push({ field: 'popupWidth', reason: result.reason });
+  }
+
+  if (Object.prototype.hasOwnProperty.call(patch, 'restoreShortcut')) {
+    const shortcut = validateShortcut(patch.restoreShortcut);
+    if (shortcut.ok) next.restoreShortcut = shortcut.value;
+    else errors.push({ field: 'restoreShortcut', reason: shortcut.reason });
+  }
+
+  if (Object.prototype.hasOwnProperty.call(patch, 'debugEnabled')) {
+    if (typeof patch.debugEnabled === 'boolean') next.debugEnabled = patch.debugEnabled;
+    else errors.push({ field: 'debugEnabled', reason: 'invalid-boolean' });
   }
 
   for (const mode of [MODES.normal, MODES.incognito]) {
@@ -170,6 +189,8 @@ export function describeClampNotice(field, clamped, { pending = false } = {}) {
 
 /** 供界面显示的中文错误文案。 */
 export function describeFieldError(field, reason) {
+  if (field === 'debugEnabled') return '调试日志开关格式不正确，请重新操作';
+  if (field === 'restoreShortcut') return describeShortcutError(reason);
   if (['popupWidth', 'normal.maxRecords', 'normal.historyMaxRecords', 'incognito.maxRecords', 'incognito.recentMaxRecords', 'incognito.historyMaxRecords'].includes(field)) {
     const isWidth = field === 'popupWidth';
     const limits = LIMITS[isWidth ? 'popupWidth' : 'maxRecords'];

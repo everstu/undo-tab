@@ -71,6 +71,8 @@ export function createMockChrome({
   let allowedIncognito = incognitoAllowed;
   const historyItems = [];
   const historySearchCalls = [];
+  const frames = new Map();
+  const contentStatus = new Map();
 
   function tabView(tab) {
     return { ...tab };
@@ -99,12 +101,19 @@ export function createMockChrome({
       async query(info = {}) {
         return tabList
           .filter((tab) => info.windowId === undefined || tab.windowId === info.windowId)
+          .filter((tab) => info.active === undefined || tab.active === info.active)
           .map(tabView);
       },
       async get(tabId) {
         const tab = tabList.find((item) => item.id === tabId);
         if (!tab) throw new Error(`No tab with id: ${tabId}`);
         return tabView(tab);
+      },
+      async sendMessage(tabId, message, options) {
+        if (!contentStatus.has(tabId)) throw new Error('Receiving end does not exist');
+        const value = contentStatus.get(tabId);
+        if (value instanceof Error) throw value;
+        return typeof value === 'function' ? value(message, options) : structuredClone(value);
       },
       async create(options = {}) {
         let windowId = options.windowId;
@@ -128,10 +137,14 @@ export function createMockChrome({
           pinned: options.pinned === true,
           active: options.active !== false,
         };
+        if (tab.active) {
+          for (const sibling of tabList) if (sibling.windowId === windowId) sibling.active = false;
+        }
         tabList.push(tab);
         return tabView(tab);
       },
       onCreated: createEvent(),
+      onActivated: createEvent(),
       onUpdated: createEvent(),
       onMoved: createEvent(),
       onAttached: createEvent(),
@@ -207,6 +220,22 @@ export function createMockChrome({
       onVisitRemoved: createEvent(),
     },
     webNavigation: {
+      async getAllFrames({ tabId }) {
+        const main = await this.getFrame({ tabId, frameId: 0 });
+        return [main ? { ...main, frameId: 0 } : null,
+          ...[...frames].filter(([key]) => key.startsWith(`${tabId}:`) && key !== `${tabId}:0`)
+            .map(([key, frame]) => ({ ...frame, frameId: Number(key.split(':')[1]) }))].filter(Boolean);
+      },
+      async getFrame({ tabId, frameId }) {
+        const tab = tabList.find((item) => item.id === tabId);
+        if (!tab) return undefined;
+        const custom = frames.get(`${tabId}:${frameId}`);
+        if (custom) return { ...custom };
+        return frameId === 0 ? {
+          documentId: tab.documentId || `mock-document-${tabId}`,
+          documentLifecycle: 'active', url: tab.url, parentFrameId: -1,
+        } : undefined;
+      },
       onCommitted: createEvent(),
       onHistoryStateUpdated: createEvent(),
       onReferenceFragmentUpdated: createEvent(),
@@ -214,6 +243,10 @@ export function createMockChrome({
   };
 
   chrome.__test = {
+    setContentStatus(tabId, status) { contentStatus.set(tabId, status); },
+    setFrame(tabId, frameId, frame) {
+      frames.set(`${tabId}:${frameId}`, { ...frame });
+    },
     get tabs() {
       return tabList.map(tabView);
     },
@@ -259,6 +292,9 @@ export function createMockChrome({
     updateTab(tabId, changes, changeInfo = null) {
       const tab = tabList.find((item) => item.id === tabId);
       if (!tab) throw new Error(`No tab with id: ${tabId}`);
+      if (changes.active === true) {
+        for (const sibling of tabList) if (sibling.windowId === tab.windowId) sibling.active = false;
+      }
       Object.assign(tab, changes);
       const info = changeInfo || changes;
       chrome.tabs.onUpdated.emit(tabId, info, tabView(tab));
