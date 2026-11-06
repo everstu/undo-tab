@@ -77,8 +77,6 @@ test('保存与裁剪预览只影响指定的无痕列表，修改后持久保�
   assert.equal((await query('history')).data.total, 11);
   const reopened = createSettingsStore({ localArea: chrome.storage.local });
   assert.deepEqual(await reopened.get(), {
-    restoreShortcut: 'Alt+Shift+Z',
-    debugEnabled: false,
     schemaVersion: 2, popupWidth: 600, normal: { maxRecords: 14, historyMaxRecords: 14 },
     incognito: { recentMaxRecords: 10, historyMaxRecords: 11 },
   });
@@ -156,8 +154,6 @@ test('升级后越界的已保存上限收紧到 10–1000，超出的普通最�
   await worker.ensureReady();
 
   assert.deepEqual(chrome.storage.local.data.settings, {
-    restoreShortcut: 'Alt+Shift+Z',
-    debugEnabled: false,
     schemaVersion: 2,
     popupWidth: 800,
     normal: { maxRecords: 1000, historyMaxRecords: 10 },

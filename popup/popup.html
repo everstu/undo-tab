@@ -64,20 +64,15 @@
             </div>
             <p class="settings-desc">一键恢复最近关闭的标签。</p>
             <div class="shortcut-field">
-              <label class="field-label" for="restore-shortcut">快捷键</label>
-              <input id="restore-shortcut" class="field-input shortcut-input" type="text" readonly
-                autocomplete="off" placeholder="点击后按下组合键" aria-describedby="shortcut-help" />
+              <label class="field-label" for="restore-shortcut">当前快捷键</label>
+              <output id="restore-shortcut" class="shortcut-value" aria-live="polite">读取中…</output>
             </div>
-            <div class="shortcut-save-row">
-              <button id="save-restore-shortcut" class="primary-btn" type="button">保存</button>
-              <span id="shortcut-settings-status" class="status-text" role="status" hidden></span>
+            <div class="field-actions">
+              <button id="open-shortcut-settings" class="primary-btn" type="button">前往 Chrome 设置</button>
+              <button id="refresh-shortcut" class="link-btn" type="button">刷新</button>
             </div>
             <p id="shortcut-settings-error" class="field-error" role="alert" hidden></p>
-            <p id="shortcut-help" class="settings-desc">点击输入框录入两键或三键，松手后保存。</p>
-            <div class="field-actions">
-              <button id="disable-restore-shortcut" class="secondary-btn" type="button">停用</button>
-              <button id="reset-restore-shortcut" class="secondary-btn" type="button">恢复默认</button>
-            </div>
+            <p id="shortcut-help" class="settings-desc">在 Chrome 中修改或停用，返回后自动更新。</p>
           </section>
 
           <section class="settings-block">
@@ -200,19 +195,6 @@
 
           <section class="settings-block">
             <div class="settings-heading">
-              <h2 class="settings-h2">调试日志</h2>
-              <button class="help-btn" type="button" data-settings-help="debug" aria-label="查看调试日志说明" aria-haspopup="dialog" aria-controls="settings-help-dialog">?</button>
-            </div>
-            <p class="settings-desc">仅记录快捷键处理状态，不含网址和输入内容。</p>
-            <div class="field-row">
-              <label class="debug-toggle"><input id="debug-enabled" type="checkbox" /> 开启调试日志</label>
-              <button id="view-debug-log" class="secondary-btn" type="button">查看日志</button>
-            </div>
-            <p id="debug-status" class="status-text" role="status" hidden></p>
-          </section>
-
-          <section class="settings-block">
-            <div class="settings-heading">
               <h2 class="settings-h2">数据与隐私</h2>
               <button class="help-btn" type="button" data-settings-help="privacy" aria-label="查看数据与隐私说明" aria-haspopup="dialog" aria-controls="settings-help-dialog">?</button>
             </div>
@@ -229,10 +211,6 @@
       </header>
       <div id="settings-help-content" class="help-content"></div>
       <footer class="help-actions">
-        <div id="debug-actions" class="debug-actions" hidden>
-          <button id="copy-debug-log" class="secondary-btn" type="button">复制日志</button>
-          <button id="clear-debug-log" class="secondary-btn" type="button">清空日志</button>
-        </div>
         <button id="settings-help-done" class="primary-btn" type="button">知道了</button>
       </footer>
     </dialog>

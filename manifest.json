@@ -4,23 +4,18 @@
   "description": "按普通或无痕窗口分别记录误关标签与访问历史，快速撤销关闭",
   "version": "0.2.0",
   "minimum_chrome_version": "114",
-  "permissions": ["tabs", "storage", "favicon", "history", "webNavigation", "scripting"],
-  "host_permissions": ["http://*/*", "https://*/*"],
+  "permissions": ["tabs", "storage", "favicon", "history", "webNavigation"],
   "incognito": "spanning",
   "background": {
     "service_worker": "background/service-worker.js",
     "type": "module"
   },
-  "content_scripts": [{
-    "matches": ["http://*/*", "https://*/*"],
-    "js": ["content/shortcut.js"],
-    "run_at": "document_start",
-    "all_frames": true
-  }],
-  "web_accessible_resources": [{
-    "resources": ["shared/shortcut-keys.js", "shared/shortcut-listener.js"],
-    "matches": ["http://*/*", "https://*/*"]
-  }],
+  "commands": {
+    "restore-recent-tab": {
+      "suggested_key": { "default": "Alt+Shift+Z" },
+      "description": "恢复当前窗口模式最近关闭的标签"
+    }
+  },
   "action": {
     "default_title": "Undo Tab",
     "default_popup": "popup/popup.html",

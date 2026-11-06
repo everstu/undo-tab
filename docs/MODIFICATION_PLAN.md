@@ -1,7 +1,7 @@
 # Undo Tab 修改方案：按窗口隔离、最近关闭与历史记录
 
 > 本文保留当前扩展的需求依据与实现约束；后续开发同时遵循根目录的 [AGENTS.md](../AGENTS.md)。
-> 日期：2026-11-05。完成状态以当前代码和 [MANUAL_TESTS.md](MANUAL_TESTS.md) 中实际执行的验证记录为准。
+> 更新：2026-11-06（恢复快捷键改用 Chrome 原生命令）。完成状态以当前代码和 [MANUAL_TESTS.md](MANUAL_TESTS.md) 中实际执行的验证记录为准。
 
 ## 1. 已确定的产品规则
 
@@ -127,7 +127,7 @@ chrome.history.search({
 
 | 存储区 | Key | 内容 |
 | --- | --- | --- |
-| storage.local | settings | schemaVersion: 2、popupWidth、restoreShortcut、normal.maxRecords、normal.historyMaxRecords、incognito.recentMaxRecords、incognito.historyMaxRecords |
+| storage.local | settings | schemaVersion: 2、popupWidth、normal.maxRecords、normal.historyMaxRecords、incognito.recentMaxRecords、incognito.historyMaxRecords |
 | storage.local | normal.recent | 普通关闭条目及清空代次 |
 | storage.session | normal.liveTabs | 普通活动标签快照 |
 | storage.session | normal.pendingCloses | 普通待补写关闭事件 |
@@ -140,7 +140,6 @@ chrome.history.search({
 {
   schemaVersion: 2,
   popupWidth: 440,
-  restoreShortcut: 'Alt+Shift+Z',
   normal: { maxRecords: 100, historyMaxRecords: 100 },
   incognito: { recentMaxRecords: 100, historyMaxRecords: 100 }
 }
@@ -223,7 +222,7 @@ worker 初始化时，必须先核对现存无痕窗口、结束已失效会话�
 - 每页 50 条；无匹配时显示 0/0；删除或去重置顶后收敛页码。
 - 点击列表行重新打开网址后，最近关闭条目保留；再次关闭只更新并置顶，不增加第二条。快捷键恢复成功后删除该关闭条目，规则见第 7.4 节。
 - 设置页仅修改当前模式的上限；两种模式的最近关闭与历史均分别输入、保存。自有集合独立预览裁剪，普通历史只调整展示，宽度设置共用。
-- 设置页常驻文案只保留一句操作提示；各项标题旁提供问号，点击在插件内弹出对应详细说明（按当前普通/无痕模式及视图生成）。说明支持 Esc、关闭按钮及点击空白处关闭，关闭后焦点回到问号，保留未保存输入；背景设置在说明打开时不可操作。错误、配额警告和删除确认仍直接显示。快捷键保存状态固定在保存按钮右侧，同一行靠右显示，360–800px 宽度下不挤出页面。
+- 设置页常驻文案只保留一句操作提示；各项标题旁提供问号，点击在插件内弹出对应详细说明（按当前普通/无痕模式及视图生成）。说明支持 Esc、关闭按钮及点击空白处关闭，关闭后焦点回到问号，保留未保存输入；背景设置在说明打开时不可操作。错误、配额警告和删除确认仍直接显示。快捷键使用只读绑定展示与 Chrome 设置入口，360–800px 宽度下不挤出页面。
 
 操作边界：普通最近关闭支持单删/清空；普通历史提供查询和打开，以及 Chrome 历史管理入口。无痕最近关闭和自建历史分别支持单删/清空；可在设置中“清空本次记录”，确认后清除本次无痕会话的两个集合及旧待写，不影响普通数据。
 
@@ -239,34 +238,36 @@ worker 初始化时，必须先核对现存无痕窗口、结束已失效会话�
 
 ### 7.4 恢复最近关闭的快捷键
 
-- 插件自行管理快捷键。`settings.restoreShortcut` 为规范化的组合键字符串，默认 `Alt+Shift+Z`，null 表示停用；缺失或损坏时补默认值，保留其他合法设置。普通和无痕共用按键偏好，记录仍严格分域。
-- 设置页直接录入两键/三键（1–2 个 Ctrl/Alt/Shift/Meta 修饰键 + 字母、数字、F1–F12 或导航键）并保存，支持 Esc 取消录入、停用和恢复默认；保存后通过 storage.onChanged 更新已加载的网页。录入与编辑设置时不执行恢复。
-- 录入时逐次显示修饰键和仍按住的主键（如 Ctrl → Ctrl+Alt → Ctrl+Alt+Z），松手后保留组合，失焦或取消时清理按住状态。保存校验区分缺主键、缺修饰键、过多修饰键、多个主键及不支持的键；Ctrl+Z 等语法合法组合通过格式校验后允许保存。前端从后台原始设置确认其支持自定义快捷键，并核对保存响应实际返回了所保存的值；旧后台或泛化拒绝提示重新加载扩展，存储读取/写入/配额故障分别说明原因，不谎报保存成功。
-- 隔离世界中的内容脚本在已授权 HTTP/HTTPS 页面及匹配的子 frame 监听可信 keydown；模拟事件、长按重复、输入法合成、AltGr 和文本编辑控件不触发，不读取或记录输入内容。插件列表页复用同一匹配规则。地址栏、新标签页、chrome://、应用商店等受限页面不支持；浏览器/系统保留按键可能优先。
-- worker 同步注册专用 `undoTab:restoreShortcut` 消息分支，验证已保存绑定。网页只发送固定信号与绑定，不提供恢复 URL、模式或窗口；后台在入口复制 Chrome sender 的 tab/window/incognito/frame/document 身份，在队列中通过 tabs.get 与 webNavigation.getFrame 核对当前文档仍为 active。sender.url 在 SPA/hash 改址后可能仍为初始 URL，因此以 documentId 确认同一文档，不用 URL 精确相等拒绝合法信号。来源已关闭、移动、更换文档或会话过期时丢弃。内容脚本无法调用其他弹窗 RPC；插件列表消息仍按可信扩展页面及明确窗口校验。
-- 在同一个 worker 串行任务中核对窗口、选取本模式最新一条最近关闭、打开网址，然后使用现有单删接口删除该条目及同集合的旧 pending。只有创建标签成功后才删除，失败或列表为空时保留；连续按键依次消费，不反复恢复同一条。
-- 无痕命令同时校验触发时的会话 ID 与当前窗口集合；旧命令不能消费新会话的记录。无痕会话结束后拒绝恢复，也不回退普通模式或新建无痕窗口。删除只作用于最近关闭，历史记录仍由各自的访问规则管理。
-- 快捷键占用检测已移除：Chrome 只提供本扩展注册命令的信息，不能完整检测网页、其他扩展和系统的真实按键占用。保存仅校验格式并处理实际存储错误，成功提示“已保存 {组合}”；移除常用组合表、冲突拦截、相关接口字段及预测文案。调试只展示实际监听状态、收到的信号和恢复结果。
-- 启动、标签激活和保存设置时自动为已打开的可用网页补载监听，覆盖已有 HTTP/HTTPS 子框架；单个子框架未授权不能阻断主页面。重复注入先释放原监听，初始化读取不能覆盖较新的设置变更。启动和激活的网页探测独立于记录串行队列；等待设上限，不能因网页无响应阻塞无痕关窗清理。
-- 诊断只返回当前模式的最近关闭数量和状态，不返回记录内容、地址或标题，不执行恢复/删除。每个窗口最近一次匹配快捷键的结果、时间与绑定仅保留于 worker 内存；窗口关闭时移除，无痕结果必须与当前有效 sessionId 匹配。内容脚本只响应本扩展的专用状态探测，初始化失败也可返回状态；不向网页开放其他 RPC。
-- `settings.debugEnabled` 默认 false。设置页可直接开关、查看、复制和清空日志；通过可信弹窗 RPC 展示本窗口主页面的监听、焦点和最近结果。日志仅用 session/内存保存时间、固定事件/错误码、配置组合、模式及数值窗口/标签身份，最多 200 条，不保存 URL、标题、任意错误文本、输入或其他按键；无痕条目绑定当前 sessionId，结束或切换会话后清除。内容脚本只允许少量固定诊断事件，不能藉此读取记录、设置或触发额外恢复。读取失败应重试，写入/清空失败明确提示，不能阻断恢复。
+- 使用 manifest 预声明的 `restore-recent-tab` 命令，默认建议 `Alt+Shift+Z`，默认作用域为 Chrome 获得焦点时。实际绑定由 Chrome 管理，不写入插件 settings。
+- 设置页通过 `chrome.commands.getAll()` 显示实际绑定；空绑定显示“未设置”，读取异常显示“读取失败”，缺少命令时提示重新加载扩展。提供刷新与“前往 Chrome 设置”，直接打开 `chrome://extensions/shortcuts`；重新进入设置、页面重新可见或窗口获得焦点时刷新，旧的异步查询不能覆盖更新结果。
+- 无痕入口将固定设置地址打开到普通窗口，没有普通窗口时创建普通窗口；不传递无痕网址、标题、sessionId 或记录。Chrome 没有供扩展直接更新绑定的 commands.update，移除插件内录入、保存、停用与默认按钮，改由 Chrome 管理页完成。
+- Chrome 在浏览器层接收命令，无需网页授权、内容脚本或刷新页面。覆盖网页、地址栏、新标签页、chrome:// 等界面，编辑控件也可触发。系统和 Chrome 保留键优先，支持组合和注册结果以 Chrome 为准；真实按键覆盖按验收结果记录，不以页面 DOM 事件模拟冒充。
+- worker 在初始化前同步注册 `commands.onCommand`，只处理声明的命令。入口复制 Chrome 提供的 tab.windowId/incognito；tab 省略时立即发起 getLastFocused 并要求确实聚焦，查询失败、身份不完整或窗口失效时拒绝。排队后不再按新焦点选择模式，普通/无痕不交叉恢复。
+- 同一串行任务核对窗口和无痕会话，选最新一条、打开后删除关闭记录及对应旧 pending；失败或列表为空时保留，连续命令逐条消费。会话结束或变化后拒绝旧命令，不回退普通、不新建无痕窗口，访问历史不因删除受影响。
+- 移除网页专用恢复/探测/日志消息；所有 runtime RPC 继续只接受可信插件页面。删除网页监听和补载模块、scripting 与 HTTP/HTTPS 主机权限以及 web_accessible_resources。
+- 调试日志评估：原功能仅排查网页监听初始化、注入补载和组合匹配，迁移后这些路径不存在；用户可直接核对 Chrome 实际绑定。因此移除日志 UI、RPC、缓存和存储，保留已有业务错误提示与回归测试。升级幂等删除旧 settings.restoreShortcut、debugEnabled 及 session 的 debug.shortcutLog，清理失败可重试，其他设置和普通记录保留。旧自管组合（包括停用状态）不能自动写入 Chrome，需用户重新确认绑定。
 
 ## 8. Manifest 与权限调整
 
-保留已有 tabs / storage / favicon，增加 history、webNavigation 与快捷键补载需要的 scripting：
+保留 tabs / storage / favicon / history / webNavigation，快捷键使用 manifest 的 commands：
 
 ```json
 {
   "manifest_version": 3,
   "version": "0.2.0",
   "minimum_chrome_version": "114",
-  "permissions": ["tabs", "storage", "favicon", "history", "webNavigation", "scripting"],
-  "host_permissions": ["http://*/*", "https://*/*"],
+  "permissions": ["tabs", "storage", "favicon", "history", "webNavigation"],
+  "commands": {
+    "restore-recent-tab": {
+      "suggested_key": { "default": "Alt+Shift+Z" },
+      "description": "恢复当前窗口模式最近关闭的标签"
+    }
+  },
   "incognito": "spanning"
 }
 ```
 
-上面是需合并的关键字段，不是完整 manifest。保留现有 background、action、icons 等配置。不添加名为 windows 的权限，不需要后台服务器或 unlimitedStorage。自管快捷键使用静态 content_scripts（HTTP/HTTPS、document_start、all_frames、隔离世界），并通过 scripting 为已打开网页补载；host_permissions 与监听范围一致，仅对已授权网页生效。只公开匹配/监听两个代码模块作为 web_accessible_resources，所有数据接口仍留在后台。Chrome 可能提示确认新增权限；无痕仍沿用 spanning 与现有授权/会话清理规则。
+上面是需合并的关键字段，不是完整 manifest。保留 background、action、icons 等配置。不添加名为 windows 或 commands 的权限，不需要后台服务器或 unlimitedStorage；原生快捷键无需 content_scripts、host_permissions、scripting 或 web_accessible_resources。无痕仍沿用 spanning 与现有授权/会话清理规则。
 
 新增权限可能需要用户在 Chrome 中确认后才生效；README 写清更新步骤。无痕仍需要用户手动开启“允许在无痕模式下运行”。无痕数据采集不调用 history.addUrl，也不通过 history.deleteAll 来执行会话清理。
 
@@ -338,7 +339,7 @@ worker 初始化时，必须先核对现存无痕窗口、结束已失效会话�
 | 权限撤销 | 无痕数据清空，不继续采集或跨模式打开；普通记录可用 |
 | 手动清空回归 | 制造存储失败形成 pending → 清空 → 释放空间/重启 worker，旧记录不能复活 |
 | 恢复与打开 | 普通始终回普通；无痕只在有效当前会话打开，不能回退普通或复活已结束会话 |
-| 恢复快捷键 | 设置页直接录入保存两键/三键；每次恢复本模式最新一条，成功后删除关闭记录、失败保留；改键即时生效，内容脚本来源文档须有效，旧无痕会话信号不消费新会话记录 |
+| 恢复快捷键 | 设置页显示 Chrome 实际绑定/未设置/读取失败并直达管理页；返回刷新；原生命令按入口窗口分域、串行消费，失败保留，旧无痕命令不消费新会话；升级清理旧绑定和日志 |
 | 升级迁移 | 普通旧数据按 URL 去重且保留；旧持久无痕数据从 local 删除；宽度/上限正确迁移 |
 | 宽度 | 360/440/800px 可用，保存/重开生效；模式/视图/搜索与条数不会被误改 |
 | 搜索分页 | 在当前模式、当前标签完整范围内搜索；页码收敛正确，无异步旧结果覆盖 |

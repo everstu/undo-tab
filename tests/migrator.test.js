@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import { migrateLegacyData } from '../background/migrator.js';
 import { createMockChrome } from './helpers/mock-chrome.js';
+import { normalizeSettings } from '../shared/settings.js';
 
 function legacyRecord(id, url, closedAt, mode, title = '') {
   return {
@@ -151,8 +152,6 @@ test('迁移后旧 key 不存在且 schema 已为 2 时快速返回', async () =
   chrome.storage.local.data.settings = {
     schemaVersion: 2,
     popupWidth: 440,
-    restoreShortcut: 'Alt+Shift+Z',
-    debugEnabled: false,
     normal: { maxRecords: 500, historyMaxRecords: 500 },
     incognito: { recentMaxRecords: 500, historyMaxRecords: 500 },
   };
@@ -162,4 +161,30 @@ test('迁移后旧 key 不存在且 schema 已为 2 时快速返回', async () =
     logger: { warn() {} },
   });
   assert.equal(result.migrated, false);
+});
+
+test('原生快捷键升级清除旧绑定、开关及 session 日志，保留记录且重试幂等', async () => {
+  const chrome = createMockChrome();
+  const settings = normalizeSettings({ popupWidth: 620, normal: { maxRecords: 42, historyMaxRecords: 80 } });
+  chrome.storage.local.data.settings = { ...settings, restoreShortcut: 'Ctrl+Z', debugEnabled: true };
+  chrome.storage.local.data['history.records'] = [legacyRecord('kept', 'https://example.com/kept', 1000, 'normal')];
+  chrome.storage.session.data['debug.shortcutLog'] = [{ event: 'matched', mode: 'incognito', sessionId: 'old' }];
+  const migrate = () => migrateLegacyData({ localArea: chrome.storage.local, sessionArea: chrome.storage.session, logger: { warn() {} } });
+  const remove = chrome.storage.session.remove;
+  chrome.storage.session.remove = async () => { throw new Error('remove failed'); };
+  await assert.rejects(migrate());
+  assert.ok(chrome.storage.session.data['debug.shortcutLog']);
+  assert.equal(chrome.storage.local.data.settings.restoreShortcut, 'Ctrl+Z');
+  chrome.storage.session.remove = remove;
+  await migrate();
+  assert.deepEqual(chrome.storage.local.data.settings, settings);
+  assert.equal('debug.shortcutLog' in chrome.storage.session.data, false);
+  assert.equal(chrome.storage.local.data['normal.recent'].entries[0].url, 'https://example.com/kept');
+  const before = await chrome.storage.local.get(null);
+  assert.equal((await migrate()).migrated, false);
+  assert.deepEqual(await chrome.storage.local.get(null), before);
+  // 即使设置已清理，后续 worker 仍会删除遗留 session 日志。
+  chrome.storage.session.data['debug.shortcutLog'] = [];
+  await migrate();
+  assert.equal('debug.shortcutLog' in chrome.storage.session.data, false);
 });

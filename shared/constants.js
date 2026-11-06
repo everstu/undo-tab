@@ -2,9 +2,10 @@
  * 全扩展共用常量。普通与无痕使用独立数据域，不共享记录集合或条数配额。
  */
 
-import { DEFAULT_RESTORE_SHORTCUT } from './shortcut-keys.js';
-
 export const SCHEMA_VERSION = 2;
+
+export const RESTORE_COMMAND = 'restore-recent-tab';
+export const CHROME_SHORTCUTS_URL = 'chrome://extensions/shortcuts';
 
 /** 窗口模式。值来自 Window.incognito / Tab.incognito。 */
 export const MODES = Object.freeze({
@@ -48,6 +49,7 @@ export const STORAGE_KEYS = Object.freeze({
   legacyIncognitoState: 'incognito.state',
   legacyRecords: 'history.records',
   legacyLiveTabs: 'live.tabs',
+  legacyShortcutLog: 'debug.shortcutLog',
 });
 
 export const LIMITS = Object.freeze({
@@ -60,8 +62,6 @@ export const DEFAULT_POPUP_WIDTH = 440;
 export const DEFAULT_SETTINGS = Object.freeze({
   schemaVersion: SCHEMA_VERSION,
   popupWidth: DEFAULT_POPUP_WIDTH,
-  restoreShortcut: DEFAULT_RESTORE_SHORTCUT,
-  debugEnabled: false,
   normal: Object.freeze({ maxRecords: 100, historyMaxRecords: 100 }),
   incognito: Object.freeze({ recentMaxRecords: 100, historyMaxRecords: 100 }),
 });
@@ -96,12 +96,6 @@ export const MESSAGES = Object.freeze({
   clearIncognitoData: 'undoTab:clearIncognitoData',
   updateSettings: 'undoTab:updateSettings',
   getTrimPreview: 'undoTab:getTrimPreview',
-  restoreShortcut: 'undoTab:restoreShortcut',
-  getShortcutDiagnostics: 'undoTab:getShortcutDiagnostics',
-  shortcutStatus: 'undoTab:shortcutStatus',
-  getDebugLog: 'undoTab:getDebugLog',
-  clearDebugLog: 'undoTab:clearDebugLog',
-  debugShortcutEvent: 'undoTab:debugShortcutEvent',
 });
 
 export const ERROR_CODES = Object.freeze({

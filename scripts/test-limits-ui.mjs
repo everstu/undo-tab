@@ -51,6 +51,11 @@ try {
       return { mock, worker };
     })();
     chrome.windows.getCurrent = async () => { await globalThis.__limitsReady; return { id: 2, incognito: true }; };
+    chrome.commands.getAll = async () => (await globalThis.__limitsReady).mock.commands.getAll();
+    chrome.windows.getAll = async (info) => (await globalThis.__limitsReady).mock.windows.getAll(info);
+    chrome.windows.create = async (info) => { globalThis.__shortcutNewWindow = info; return { id: 3 }; };
+    chrome.windows.update = async (id, info) => { globalThis.__shortcutFocusedWindow = id; };
+    chrome.tabs.create = async (info) => { globalThis.__shortcutOpenedTab = info; return { id: 100 }; };
     chrome.runtime.sendMessage = async (message) => {
       const { mock } = await globalThis.__limitsReady;
       return new Promise(resolve => mock.runtime.onMessage.emit(message,
@@ -79,7 +84,7 @@ try {
   })()`);
   await waitFor(() => evaluate("!document.body.classList.contains('booting') && document.querySelectorAll('.row').length === 13"));
   await click('open-settings');
-  assert.equal(await evaluate("document.getElementById('restore-shortcut').value"), 'Alt+Shift+Z');
+  await waitFor(async () => (await text('restore-shortcut')) === 'Alt+Shift+Z');
   assert.equal(await evaluate("document.getElementById('history-limit-block').hidden"), false);
   assert.equal(await evaluate("document.getElementById('max-records').value"), '15');
   assert.equal(await evaluate("document.getElementById('history-max-records').value"), '15');
@@ -188,34 +193,20 @@ try {
   }, tab.sessionId);
   await mkdir(screenshotDir, { recursive: true });
   await writeFile(path.join(screenshotDir, 'independent-limits-settings.png'), Buffer.from(shot.data, 'base64'));
-  // 模拟无痕设置直接录入、保存，不打开其他页面；录入过程中不恢复标签。
-  for (const [modifiers, shortcut] of [[1, 'Alt+Z'], [3, 'Ctrl+Alt+Z']]) {
-    await evaluate("document.getElementById('restore-shortcut').focus()");
-    for (const type of ['keyDown', 'keyUp']) {
-      await harness.browser.send('Input.dispatchKeyEvent', { type, modifiers, key: 'z', code: 'KeyZ', windowsVirtualKeyCode: 90 }, tab.sessionId);
-    }
-    assert.equal(await evaluate("document.getElementById('restore-shortcut').value"), shortcut);
-    await click('save-restore-shortcut');
-    await waitFor(async () => (await readState()).settings.restoreShortcut === shortcut);
-    assert.equal((await readState()).recent, 11);
-    assert.equal((await readState()).history, 10);
-  }
-  await evaluate("document.getElementById('restore-shortcut').focus()");
-  await harness.browser.send('Input.dispatchKeyEvent', { type: 'keyDown', modifiers: 0, key: 'z', code: 'KeyZ', windowsVirtualKeyCode: 90 }, tab.sessionId);
-  await harness.browser.send('Input.dispatchKeyEvent', { type: 'keyUp', modifiers: 0, key: 'z', code: 'KeyZ', windowsVirtualKeyCode: 90 }, tab.sessionId);
-  await click('save-restore-shortcut');
-  await waitFor(() => visible('shortcut-settings-error'));
-  assert.equal((await readState()).settings.restoreShortcut, 'Ctrl+Alt+Z');
-  await evaluate("document.getElementById('restore-shortcut').focus()");
-  await harness.browser.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, tab.sessionId);
-  await harness.browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, tab.sessionId);
-  assert.equal(await evaluate("document.getElementById('restore-shortcut').value"), 'Ctrl+Alt+Z');
-  assert.equal(await visible('settings-view'), true);
-  await click('disable-restore-shortcut');
-  await waitFor(async () => (await readState()).settings.restoreShortcut === null);
-  await click('reset-restore-shortcut');
-  await waitFor(async () => (await readState()).settings.restoreShortcut === 'Alt+Shift+Z');
-  assert.equal((await harness.targets()).some((target) => target.url.startsWith('chrome://extensions/shortcuts')), false);
+  // 模拟无痕设置只读取绑定；管理页在普通窗口打开，不携带无痕网址或记录。
+  await click('refresh-shortcut');
+  await waitFor(async () => (await text('restore-shortcut')) === 'Alt+Shift+Z');
+  await click('open-shortcut-settings');
+  await waitFor(() => evaluate('!!globalThis.__shortcutOpenedTab'));
+  assert.deepEqual(await evaluate('globalThis.__shortcutOpenedTab'), { windowId: 1, url: 'chrome://extensions/shortcuts' });
+  assert.equal(await evaluate('globalThis.__shortcutFocusedWindow'), 1);
+  await evaluate('(async () => { const { mock } = await __limitsReady; mock.__test.closeWindow(1); })()');
+  await click('open-shortcut-settings');
+  await waitFor(() => evaluate('!!globalThis.__shortcutNewWindow'));
+  assert.deepEqual(await evaluate('globalThis.__shortcutNewWindow'), { url: 'chrome://extensions/shortcuts', incognito: false });
+  assert.equal((await readState()).recent, 11);
+  assert.equal((await readState()).history, 10);
+  assert.equal('restoreShortcut' in (await readState()).settings, false);
   console.log('通过：模拟无痕上下文中的双输入框、迁移初值、取消、独立保存/裁剪、越界收紧提示（条数 10/1000、宽度 360）、配额提示与占用显示、非法值、页脚上限与 360px 布局。');
 } finally {
   // 仅删除本脚本创建、且已确认位于任务临时目录内的独立 profile。

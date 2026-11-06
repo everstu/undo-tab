@@ -615,9 +615,17 @@ body.booting {
   border-color: var(--accent);
 }
 
-.shortcut-input {
-  width: 100%;
+.shortcut-value {
+  display: block;
   min-width: 0;
+  padding: 6px 10px;
+  color: var(--text);
+  background: var(--chip-bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-weight: 600;
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 
 .shortcut-field {
@@ -629,20 +637,6 @@ body.booting {
 
 .shortcut-field .field-label {
   min-width: 0;
-}
-
-.shortcut-save-row {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: 12px;
-  margin-top: 8px;
-}
-
-.shortcut-save-row .status-text {
-  margin: 0;
-  text-align: right;
-  overflow-wrap: anywhere;
 }
 
 #shortcut-help {
@@ -843,35 +837,6 @@ body.booting {
   justify-content: flex-end;
   padding: 10px 14px;
   border-top: 1px solid var(--soft-border);
-}
-
-.debug-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 12px;
-}
-
-.debug-actions {
-  display: flex;
-  gap: 6px;
-  margin-right: auto;
-}
-
-.debug-actions[hidden] { display: none; }
-
-.debug-output {
-  display: block;
-  width: 100%;
-  min-height: 160px;
-  margin-top: 12px;
-  padding: 8px;
-  resize: vertical;
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: #f8f9fa;
-  font: 11px/1.6 Consolas, monospace;
 }
 
 .status-text.is-error { color: var(--danger); }

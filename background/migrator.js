@@ -110,7 +110,11 @@ export async function migrateLegacyData({
     const session = await sessionArea.get([
       STORAGE_KEYS.legacyLiveTabs,
       STORAGE_KEYS.normalPendingCloses,
+      STORAGE_KEYS.legacyShortcutLog,
     ]);
+    if (session?.[STORAGE_KEYS.legacyShortcutLog] !== undefined) {
+      await sessionArea.remove(STORAGE_KEYS.legacyShortcutLog);
+    }
     rawSettings = local ? local[STORAGE_KEYS.settings] : null;
     rawRecords = local ? local[STORAGE_KEYS.legacyRecords] : undefined;
     rawNormal = local ? local[STORAGE_KEYS.normalRecent] : undefined;

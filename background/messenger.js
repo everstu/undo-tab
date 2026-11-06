@@ -15,7 +15,6 @@ import {
 } from '../shared/settings.js';
 import { entrySignature, matchesQuery } from '../shared/entries.js';
 import { isRestorableUrl } from '../shared/urls.js';
-import { inspectShortcutPage } from './shortcut-diagnostics.js';
 import { RPC_ERROR_MESSAGES, isAllowedIncognitoAccess, openUrl } from './restore-service.js';
 
 const ENTRY_ID_PATTERN = /^[A-Za-z0-9_:.-]{1,256}$/;
@@ -64,9 +63,6 @@ export function createMessageHandler({
   incognitoSession,
   historyService,
   chromeApi,
-  getShortcutResult = () => null,
-  debugLog = null,
-  shortcutRuntime = null,
   logger = console,
 }) {
   async function resolveContext(windowId) {
@@ -113,35 +109,6 @@ export function createMessageHandler({
         storage: context.mode === MODES.incognito ? await incognitoSession.getStorageStatus() : null,
       },
     };
-  }
-
-  async function getShortcutDiagnostics(message) {
-    const context = await resolveContext(message.windowId);
-    if (!context) return fail(ERROR_CODES.contextLost);
-    const settings = await settingsStore.get();
-    const info = context.mode === MODES.incognito ? await incognitoSession.getInfo() : null;
-    const recentCount = context.mode === MODES.incognito
-      ? (await incognitoSession.query(VIEWS.recent, '')).total
-      : (await normalStore.getEntries()).length;
-    const raw = getShortcutResult(context.windowId);
-    const last = raw && raw.mode === context.mode && raw.shortcut === settings.restoreShortcut &&
-      (context.mode !== MODES.incognito || (info.active && raw.sessionId === info.sessionId))
-      ? { ok: raw.ok === true, code: raw.code, at: raw.at } : null;
-    const inspection = await inspectShortcutPage({ chromeApi, context, shortcut: settings.restoreShortcut });
-    const current = await resolveContext(context.windowId);
-    if (!current || current.mode !== context.mode) return fail(ERROR_CODES.contextLost);
-    return { ok: true, data: { ...inspection, mode: context.mode, recentCount, last } };
-  }
-
-  async function readDebugLog(message, clear = false) {
-    const context = await resolveContext(message.windowId);
-    if (!context) return fail(ERROR_CODES.contextLost);
-    if (!debugLog) return fail(ERROR_CODES.invalidRequest, '当前后台不支持调试日志，请重新加载扩展');
-    await debugLog.syncSession(incognitoSession.peekContext());
-    if (clear && (await debugLog.clear(context.mode)).storageError) {
-      return fail(ERROR_CODES.storageFailure, '日志清空未能写入临时存储，后台重启后旧日志可能重新出现，请稍后重试');
-    }
-    return { ok: true, data: await debugLog.read(context.mode) };
   }
 
   async function queryView(message) {
@@ -318,19 +285,11 @@ export function createMessageHandler({
     if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
       return fail(ERROR_CODES.invalidRequest, '设置内容格式不正确，请重新打开设置后保存');
     }
-    const savingShortcut = Object.prototype.hasOwnProperty.call(patch, 'restoreShortcut');
-    let current;
-    try {
-      current = await settingsStore.get();
-    } catch (error) {
-      if (savingShortcut) return fail(ERROR_CODES.storageFailure, '无法读取浏览器中已有的设置，快捷键尚未保存，请重新加载扩展后重试');
-      throw error;
+    if (['restoreShortcut', 'debugEnabled'].some((key) => Object.prototype.hasOwnProperty.call(patch, key))) {
+      return fail(ERROR_CODES.invalidRequest, '快捷键已改由 Chrome 管理，请重新打开插件设置');
     }
+    const current = await settingsStore.get();
     const settingsPatch = {};
-    if (Object.prototype.hasOwnProperty.call(patch, 'restoreShortcut')) {
-      settingsPatch.restoreShortcut = patch.restoreShortcut;
-    }
-    if (Object.prototype.hasOwnProperty.call(patch, 'debugEnabled')) settingsPatch.debugEnabled = patch.debugEnabled;
     if (Object.prototype.hasOwnProperty.call(patch, 'popupWidth')) {
       const validation = validatePopupWidth(patch.popupWidth);
       if (!validation.ok) {
@@ -370,28 +329,13 @@ export function createMessageHandler({
       settings = result.settings;
       trimmed = { recent: result.trimmed, history: 0, total: result.total };
     } else {
-      try {
-        settings = await settingsStore.write(merged.settings);
-      } catch (error) {
-        if (!savingShortcut) throw error;
-        const cause = error?.cause?.message || error?.message || '';
-        return fail(ERROR_CODES.storageFailure, /quota/i.test(cause)
-          ? 'Chrome 本地存储空间已满，无法保存快捷键，请释放空间后重试'
-          : 'Chrome 无法写入本地设置，快捷键未保存，请重新加载扩展后重试');
-      }
-    }
-    debugLog?.setEnabled(settings.debugEnabled);
-    if (settings.debugEnabled && (savingShortcut || patch.debugEnabled === true)) await debugLog?.add({ event: savingShortcut ? 'shortcut-saved' : 'debug-enabled',
-      mode: context.mode, windowId: context.windowId, sessionId: incognitoSession.peekContext()?.sessionId, shortcut: settings.restoreShortcut });
-    let activation = null;
-    if ((savingShortcut || patch.debugEnabled === true) && shortcutRuntime) {
-      try { activation = await shortcutRuntime.activateWindow(context); } catch (error) { activation = { state: 'unavailable' }; }
+      settings = await settingsStore.write(merged.settings);
     }
     if (context.mode === MODES.incognito && maxRecords !== null) {
       const removed = await incognitoSession.trimView(limitView, maxRecords);
       trimmed = { recent: removed.recent, history: removed.history, total: 0 };
     }
-    return { ok: true, data: { settings, trimmed, activation } };
+    return { ok: true, data: { settings, trimmed } };
   }
 
   async function getTrimPreview(message) {
@@ -431,12 +375,6 @@ export function createMessageHandler({
     switch (message.type) {
       case MESSAGES.getContext:
         return getContext(message);
-      case MESSAGES.getShortcutDiagnostics:
-        return getShortcutDiagnostics(message);
-      case MESSAGES.getDebugLog:
-        return readDebugLog(message);
-      case MESSAGES.clearDebugLog:
-        return readDebugLog(message, true);
       case MESSAGES.queryView:
         return queryView(message);
       case MESSAGES.openEntry:

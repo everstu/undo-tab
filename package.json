@@ -9,7 +9,6 @@
     "test:in-process": "node --test --test-isolation=none \"tests/**/*.test.js\"",
     "smoke": "node scripts/smoke.mjs",
     "smoke:shortcuts": "node scripts/smoke-shortcuts.mjs",
-    "smoke:settings": "node scripts/smoke-settings.mjs",
-    "smoke:shortcut-diagnostics": "node scripts/smoke-shortcut-diagnostics.mjs"
+    "smoke:settings": "node scripts/smoke-settings.mjs"
   }
 }

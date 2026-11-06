@@ -71,8 +71,6 @@ export function createMockChrome({
   let allowedIncognito = incognitoAllowed;
   const historyItems = [];
   const historySearchCalls = [];
-  const frames = new Map();
-  const contentStatus = new Map();
 
   function tabView(tab) {
     return { ...tab };
@@ -93,6 +91,12 @@ export function createMockChrome({
       onStartup: createEvent(),
       onMessage: createEvent(),
     },
+    commands: {
+      onCommand: createEvent(),
+      async getAll() {
+        return [{ name: 'restore-recent-tab', shortcut: 'Alt+Shift+Z' }];
+      },
+    },
     storage: {
       local: createStorageArea(),
       session: createStorageArea(),
@@ -108,12 +112,6 @@ export function createMockChrome({
         const tab = tabList.find((item) => item.id === tabId);
         if (!tab) throw new Error(`No tab with id: ${tabId}`);
         return tabView(tab);
-      },
-      async sendMessage(tabId, message, options) {
-        if (!contentStatus.has(tabId)) throw new Error('Receiving end does not exist');
-        const value = contentStatus.get(tabId);
-        if (value instanceof Error) throw value;
-        return typeof value === 'function' ? value(message, options) : structuredClone(value);
       },
       async create(options = {}) {
         let windowId = options.windowId;
@@ -162,6 +160,11 @@ export function createMockChrome({
       async getCurrent() {
         const win = windowList.find((item) => item.id === currentWindowId);
         if (!win) throw new Error('No current window');
+        return windowView(win);
+      },
+      async getLastFocused() {
+        const win = windowList.find((item) => item.focused) || windowList.find((item) => item.id === currentWindowId);
+        if (!win) throw new Error('No focused window');
         return windowView(win);
       },
       async get(windowId) {
@@ -220,22 +223,6 @@ export function createMockChrome({
       onVisitRemoved: createEvent(),
     },
     webNavigation: {
-      async getAllFrames({ tabId }) {
-        const main = await this.getFrame({ tabId, frameId: 0 });
-        return [main ? { ...main, frameId: 0 } : null,
-          ...[...frames].filter(([key]) => key.startsWith(`${tabId}:`) && key !== `${tabId}:0`)
-            .map(([key, frame]) => ({ ...frame, frameId: Number(key.split(':')[1]) }))].filter(Boolean);
-      },
-      async getFrame({ tabId, frameId }) {
-        const tab = tabList.find((item) => item.id === tabId);
-        if (!tab) return undefined;
-        const custom = frames.get(`${tabId}:${frameId}`);
-        if (custom) return { ...custom };
-        return frameId === 0 ? {
-          documentId: tab.documentId || `mock-document-${tabId}`,
-          documentLifecycle: 'active', url: tab.url, parentFrameId: -1,
-        } : undefined;
-      },
       onCommitted: createEvent(),
       onHistoryStateUpdated: createEvent(),
       onReferenceFragmentUpdated: createEvent(),
@@ -243,10 +230,6 @@ export function createMockChrome({
   };
 
   chrome.__test = {
-    setContentStatus(tabId, status) { contentStatus.set(tabId, status); },
-    setFrame(tabId, frameId, frame) {
-      frames.set(`${tabId}:${frameId}`, { ...frame });
-    },
     get tabs() {
       return tabList.map(tabView);
     },

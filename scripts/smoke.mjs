@@ -299,24 +299,19 @@ try {
       return 'schema 2，默认 440px';
     });
 
-    await must('A3 设置页直接录入并保存两键/三键快捷键', async () => {
+    await must('A3 设置页显示 Chrome 实际绑定并直达快捷键管理页', async () => {
       await openSettings();
-      assertEqual(await evaluatePopup("document.getElementById('restore-shortcut').value"), 'Alt+Shift+Z', '默认快捷键');
-      for (const [modifiers, value] of [[1, 'Alt+Z'], [3, 'Ctrl+Alt+Z'], [9, 'Alt+Shift+Z']]) {
-        await evaluatePopup("document.getElementById('restore-shortcut').focus()");
-        for (const type of ['keyDown', 'keyUp']) {
-          await harness.browser.send('Input.dispatchKeyEvent', { type, modifiers, key: 'z', code: 'KeyZ', windowsVirtualKeyCode: 90 }, popup.sessionId);
-        }
-        assertEqual(await evaluatePopup("document.getElementById('restore-shortcut').value"), value, '按键录入');
-        await evaluatePopup("document.getElementById('save-restore-shortcut').click()");
-        await waitFor(async () => (await storageLocal()).settings.restoreShortcut === value, { label: `保存 ${value}` });
-      }
+      const binding = await evaluatePopup("chrome.commands.getAll().then(items => items.find(item => item.name === 'restore-recent-tab')?.shortcut)");
+      assertEqual(typeof binding, 'string', '原生命令已注册');
+      await waitFor(async () => await evaluatePopup("document.getElementById('restore-shortcut').textContent") === (binding || '未设置'));
+      assertEqual((await storageLocal()).settings.restoreShortcut, undefined, '不再保存网页快捷键');
       await capturePopup('shortcut-settings.png');
-      assert(!(await harness.targets()).some((item) => item.url.startsWith('chrome://extensions/shortcuts')), '设置快捷键不应跳转');
-      await evaluatePopup("document.getElementById('reset-restore-shortcut').click()");
-      await waitFor(async () => (await storageLocal()).settings.restoreShortcut === 'Alt+Shift+Z');
+      await evaluatePopup("document.getElementById('open-shortcut-settings').click()");
+      const settingsTarget = await harness.findTarget((item) => item.url.startsWith('chrome://extensions/shortcuts'));
+      assert(settingsTarget, '快捷键管理页未打开');
+      await harness.closeTarget(settingsTarget.targetId);
       await backToList();
-      return 'Alt+Z / Ctrl+Alt+Z / Alt+Shift+Z 均在插件设置中录入保存，无页面跳转';
+      return `显示 Chrome 实际绑定（${binding || '未设置'}）；一键打开 chrome://extensions/shortcuts`;
     });
   });
 
