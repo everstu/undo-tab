@@ -173,7 +173,10 @@ function currentMax(view = state.view) {
 }
 
 function applyContext(data) {
-  if (data.mode === MODES.incognito || data.mode === MODES.normal) state.mode = data.mode;
+  if (data.mode === MODES.incognito || data.mode === MODES.normal) {
+    state.mode = data.mode;
+    document.body.dataset.mode = state.mode;
+  }
   applySettings(data.settings);
   state.incognitoAllowed = data.incognitoAllowed === true;
   const session = data.session || {};
@@ -437,7 +440,17 @@ function renderRow(entry) {
     remove.dataset.id = entry.id;
     remove.title = '删除这条记录';
     remove.setAttribute('aria-label', `删除 ${title}`);
-    remove.textContent = '×';
+    const closeSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    closeSvg.setAttribute('viewBox', '0 0 16 16');
+    closeSvg.setAttribute('fill', 'none');
+    closeSvg.setAttribute('aria-hidden', 'true');
+    const closePath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    closePath.setAttribute('d', 'M4.5 4.5l7 7M11.5 4.5l-7 7');
+    closePath.setAttribute('stroke', 'currentColor');
+    closePath.setAttribute('stroke-width', '1.6');
+    closePath.setAttribute('stroke-linecap', 'round');
+    closeSvg.append(closePath);
+    remove.append(closeSvg);
     row.append(remove);
   }
   if (state.busyIds.has(entry.id)) setRowBusy(row, true);
